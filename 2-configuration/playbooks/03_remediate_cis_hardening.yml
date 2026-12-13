@@ -18,6 +18,7 @@
         - "{{ pg_conf_dir }}/pg_hba.conf"
         - "{{ pg_data_dir }}/postgresql.auto.conf"
 
+
     - name: "[CIS 2.1] Enforce secure umask 0077 for postgres user"
       lineinfile:
         path: "{{ item }}"
@@ -31,6 +32,7 @@
         - /var/lib/postgresql/.profile
         - /var/lib/postgresql/.bash_profile
 
+
     - name: "[CIS 2.2] Enforce ownership and permissions (755 root:root) on extension directory"
       file:
         path: "/usr/share/postgresql/{{ pg_version }}/extension"
@@ -38,6 +40,7 @@
         group: root
         mode: '0755'
         state: directory
+
 
     - name: "[CIS 2.3] Symlink .psql_history to /dev/null (Idempotent)"
       file:
@@ -49,6 +52,7 @@
         - /var/lib/postgresql/.psql_history
         - /home/ubuntu/.psql_history
 
+
     - name: "[CIS 2.4] Remove insecure .pg_service.conf containing plaintext passwords"
       file:
         path: "{{ item }}"
@@ -58,6 +62,7 @@
         - /home/ubuntu/.pg_service.conf
         - /root/.pg_service.conf
 
+
     - name: "[CIS 5.3] Ensure local UNIX socket uses peer authentication"
       replace:
         path: "{{ pg_conf_dir }}/pg_hba.conf"
@@ -65,6 +70,7 @@
         replace: '\1peer'
         backup: yes
       notify: Reload PostgreSQL
+
 
     - name: "[CIS 5.4] Remove any insecure trust/md5/password/ident host rules in pg_hba.conf"
       lineinfile:
@@ -74,6 +80,7 @@
         backup: yes
       notify: Reload PostgreSQL
 
+
     - name: "[CIS 5.4] Ensure VPC internal network uses scram-sha-256 authentication"
       lineinfile:
         path: "{{ pg_conf_dir }}/pg_hba.conf"
@@ -82,11 +89,32 @@
         backup: yes
       notify: Reload PostgreSQL
 
+
+    - name: "[CIS 7.1] Enforce hostssl (encrypted TLS) for all TCP replication rules in pg_hba.conf"
+      replace:
+        path: "{{ pg_conf_dir }}/pg_hba.conf"
+        regexp: '^(host|hostnossl)(\s+replication\s+\S+\s+\S+\s+)\S+'
+        replace: 'hostssl\2scram-sha-256'
+        backup: yes
+      notify: Reload PostgreSQL
+
+
+    - name: "[CIS 7.1] Ensure encrypted hostssl rule exists for replicator from Standby"
+      lineinfile:
+        path: "{{ pg_conf_dir }}/pg_hba.conf"
+        regexp: '^hostssl\s+replication\s+replicator\s+{{ standby_ip | regex_escape }}/32\s+'
+        line: "hostssl replication     replicator      {{ standby_ip }}/32           scram-sha-256"
+        state: present
+        backup: yes
+      notify: Reload PostgreSQL
+
+
     - name: "[CIS 3.2] Ensure postgresql-16-pgaudit package is installed"
       apt:
         name: postgresql-16-pgaudit
         state: present
         update_cache: yes
+
 
     - name: "[CIS 5.2 / 6.8 / 6.9 / 3.1.x / 3.2] Harden PostgreSQL runtime parameters"
       become_user: postgres
@@ -94,13 +122,14 @@
         psql -v ON_ERROR_STOP=1 -c "ALTER SYSTEM SET listen_addresses = '{{ inventory_hostname }},127.0.0.1';"
         psql -v ON_ERROR_STOP=1 -c "ALTER SYSTEM SET shared_preload_libraries = 'pgaudit';"
         psql -v ON_ERROR_STOP=1 -c "ALTER SYSTEM SET ssl = 'on';"
-        psql -v ON_ERROR_STOP=1 -c "ALTER SYSTEM SET ssl_min_protocol_version = 'TLSv1.2';"
+        psql -v ON_ERROR_STOP=1 -c "ALTER SYSTEM SET ssl_min_protocol_version = 'TLSv1.3';"
         psql -v ON_ERROR_STOP=1 -c "ALTER SYSTEM SET log_destination = 'stderr';"
         psql -v ON_ERROR_STOP=1 -c "ALTER SYSTEM SET log_file_mode = '0600';"
         psql -v ON_ERROR_STOP=1 -c "ALTER SYSTEM SET log_min_messages = 'warning';"
         psql -v ON_ERROR_STOP=1 -c "ALTER SYSTEM SET log_connections = 'on';"
         psql -v ON_ERROR_STOP=1 -c "ALTER SYSTEM SET log_disconnections = 'on';"
       notify: Restart PostgreSQL
+
 
   handlers:
     - name: Reload PostgreSQL
@@ -113,10 +142,12 @@
         fi
         psql -v ON_ERROR_STOP=1 -c "SELECT pg_reload_conf();"
 
+
     - name: Restart PostgreSQL
       systemd:
         name: postgresql
         state: restarted
+
 
 - name: "Case 2 Remediation - SQL Privileges, RLS & Regression Check (Primary Only)"
   hosts: primary
@@ -130,16 +161,20 @@
         echo "hba_errors=${HBA_ERR}, conf_errors=${CONF_ERR}"
         [ "$HBA_ERR" -eq 0 ] && [ "$CONF_ERR" -eq 0 ]
 
-    - name: "[CIS 4.3] Revoke excessive administrative privileges from app roles"
+
+    - name: "[CIS 4.3 / 7.1] Revoke excessive administrative privileges from app and replication roles"
       become_user: postgres
       shell: |
         psql -v ON_ERROR_STOP=1 -c "ALTER ROLE app_owner NOSUPERUSER NOCREATEROLE NOCREATEDB NOBYPASSRLS;"
         psql -v ON_ERROR_STOP=1 -c "ALTER ROLE app_writer NOSUPERUSER NOCREATEROLE NOCREATEDB NOBYPASSRLS;"
         psql -v ON_ERROR_STOP=1 -c "ALTER ROLE app_reader NOSUPERUSER NOCREATEROLE NOCREATEDB NOBYPASSRLS;"
+        psql -v ON_ERROR_STOP=1 -c "ALTER ROLE replicator NOSUPERUSER NOCREATEROLE NOCREATEDB NOBYPASSRLS;"
+
 
     - name: "[CIS 4.4] Lock out inactive account (intern_inactive)"
       become_user: postgres
       shell: psql -v ON_ERROR_STOP=1 -c "ALTER ROLE intern_inactive NOLOGIN;"
+
 
     - name: "[CIS 4.5] Convert SECURITY DEFINER function to SECURITY INVOKER and revoke PUBLIC"
       become_user: postgres
@@ -156,12 +191,14 @@
         $$;
         EOF
 
+
     - name: "[CIS 4.6] Revoke excessive DML privileges from app_reader and keep writer rights"
       become_user: postgres
       shell: |
         psql -v ON_ERROR_STOP=1 -d {{ db_name }} -c "REVOKE INSERT, UPDATE, DELETE ON TABLE employees FROM app_reader;"
         psql -v ON_ERROR_STOP=1 -d {{ db_name }} -c "GRANT SELECT ON TABLE employees TO app_reader;"
         psql -v ON_ERROR_STOP=1 -d {{ db_name }} -c "GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE employees TO app_writer;"
+
 
     - name: "[CIS 4.7] Enable Row Level Security (RLS) with policies for both app_reader and app_writer"
       become_user: postgres
@@ -179,11 +216,13 @@
           WITH CHECK (true);
         EOF
 
+
     - name: "[CIS 4.9] Grant predefined role pg_monitor to monitor_dba and revoke SUPERUSER"
       become_user: postgres
       shell: |
         psql -v ON_ERROR_STOP=1 -c "GRANT pg_monitor TO monitor_dba;"
         psql -v ON_ERROR_STOP=1 -c "ALTER ROLE monitor_dba NOSUPERUSER NOCREATEROLE NOCREATEDB NOBYPASSRLS;"
+
 
     - name: "[CIS 5.5] Configure per-account connection limits"
       become_user: postgres
@@ -193,9 +232,16 @@
           psql -v ON_ERROR_STOP=1 -c "ALTER ROLE $r CONNECTION LIMIT 5;"
         done
 
+
     - name: "[CIS 3.2] Ensure pgAudit extension exists in nt542_db"
       become_user: postgres
       shell: psql -v ON_ERROR_STOP=1 -d {{ db_name }} -c "CREATE EXTENSION IF NOT EXISTS pgaudit;"
+
+
+    - name: "[CIS 3.2] Ensure pgAudit extension also exists in default postgres database"
+      become_user: postgres
+      shell: psql -v ON_ERROR_STOP=1 -d postgres -c "CREATE EXTENSION IF NOT EXISTS pgaudit;"
+
 
     - name: "[Regression Check] Verify Encrypted Streaming Replication is active after hardening"
       become_user: postgres
@@ -206,6 +252,7 @@
       delay: 3
       until: "'streaming:ssl=true' in rep_status.stdout"
       when: not ansible_check_mode
+
 
     - name: "Display Replication verification result"
       debug:
