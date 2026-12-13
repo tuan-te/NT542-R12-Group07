@@ -43,7 +43,7 @@ Bộ công cụ tự động hóa audit và hardening PostgreSQL 16 trên nền 
 Hệ thống chạy trên **AWS Cloud**, VPC `10.0.0.0/16`, mô hình Multi-AZ với 3 máy chủ Ubuntu 24.04 LTS:
 
 
-![Sơ đồ kiến trúc PostgreSQL](img/so-do-kien-truc-postgresql.png)
+<img width="1536" height="1024" alt="Sơ đồ kiến trúc PostgreSQL" src="https://github.com/user-attachments/assets/2d9ab1fc-8cb3-4686-be4f-4d4688318dde" />
 
 | Thành phần | Địa chỉ | Vai trò |
 | :--- | :--- | :--- |
