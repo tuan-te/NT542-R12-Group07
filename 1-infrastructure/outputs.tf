@@ -1,6 +1,6 @@
-output "scanner_public_ip" {
-  description = "Public IP cua may Bastion / Audit Scanner"
-  value       = aws_instance.scanner.public_ip
+output "scanner_private_ip" {
+  description = "Private IP cua may Audit Scanner (khong co IP cong khai)"
+  value       = aws_instance.scanner.private_ip
 }
 
 output "primary_private_ip" {

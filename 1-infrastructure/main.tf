@@ -30,7 +30,7 @@ resource "aws_internet_gateway" "igw" {
   tags   = { Name = "NT542-IGW" }
 }
 
-# 3. Subnets (1 Public, 2 Private trên 2 AZs)
+# 3. Subnets (1 Public cho Bastion/NAT, 1 Private cho Scanner trong bastion.tf, 2 Private cho DB)
 resource "aws_subnet" "public_subnet" {
   vpc_id                  = aws_vpc.cis_vpc.id
   cidr_block              = "10.0.1.0/24"
@@ -46,14 +46,15 @@ resource "aws_subnet" "private_subnet_1" {
   tags = { Name = "Private-Subnet-Primary" }
 }
 
+# Standby đặt ở us-east-1a: AZ us-east-1b/1c từng gây lỗi Client.UserInitiatedShutdown trên Learner Lab
 resource "aws_subnet" "private_subnet_2" {
   vpc_id            = aws_vpc.cis_vpc.id
   cidr_block        = "10.0.20.0/24"
-  availability_zone = "us-east-1b"
+  availability_zone = "us-east-1a"
   tags = { Name = "Private-Subnet-Standby" }
 }
 
-# 4. NAT Gateway (để DB tải gói apt an toàn từ trong Private Subnet)
+# 4. NAT Gateway (để Scanner và DB tải gói apt an toàn từ trong Private Subnet)
 resource "aws_eip" "nat_eip" {
   domain = "vpc"
 }
@@ -98,17 +99,18 @@ resource "aws_route_table_association" "private_assoc_2" {
   route_table_id = aws_route_table.private_rt.id
 }
 
-# 6. Security Groups
+# 6. Security Groups (bastion_sg nằm trong bastion.tf)
 resource "aws_security_group" "scanner_sg" {
   name        = "scanner-bastion-sg"
-  description = "Cho phep SSH tu ben ngoai vao may Scanner"
+  description = "Cho phep SSH chi tu may Bastion vao may Scanner"
   vpc_id      = aws_vpc.cis_vpc.id
 
   ingress {
-    from_port   = 22
-    to_port     = 22
-    protocol    = "tcp"
-    cidr_blocks = ["0.0.0.0/0"]
+    description     = "SSH chi cho phep tu may Bastion"
+    from_port       = 22
+    to_port         = 22
+    protocol        = "tcp"
+    security_groups = [aws_security_group.bastion_sg.id]
   }
 
   egress {
@@ -170,12 +172,12 @@ data "aws_ami" "ubuntu_24" {
   owners = ["099720109477"]
 }
 
-# 8. Khởi tạo 3 Máy Ảo EC2
+# 8. Khởi tạo Scanner + 2 máy DB (Bastion Host nằm trong bastion.tf)
 resource "aws_instance" "scanner" {
   ami                    = data.aws_ami.ubuntu_24.id
   instance_type          = var.instance_type
   key_name               = aws_key_pair.deployer.key_name
-  subnet_id              = aws_subnet.public_subnet.id
+  subnet_id              = aws_subnet.tools_subnet.id
   private_ip             = var.scanner_private_ip
   vpc_security_group_ids = [aws_security_group.scanner_sg.id]
   tags = { Name = "EC2-ControlNode-Scanner" }

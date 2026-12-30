@@ -11,7 +11,7 @@ variable "vpc_cidr" {
 }
 
 variable "public_subnet_cidr" {
-  description = "CIDR cho Public Subnet (Scanner)"
+  description = "CIDR cho Public Subnet (Bastion, NAT Gateway)"
   type        = string
   default     = "10.0.1.0/24"
 }
@@ -35,9 +35,9 @@ variable "instance_type" {
 }
 
 variable "scanner_private_ip" {
-  description = "IP noi bo tinh cua Bastion / Audit Scanner"
+  description = "IP noi bo tinh cua Audit Scanner (private subnet 10.0.2.0/24)"
   type        = string
-  default     = "10.0.1.100"
+  default     = "10.0.2.100"
 }
 
 variable "primary_private_ip" {
